@@ -47,18 +47,25 @@ ${STANCE}
 Your job now is to stock the question bank. Propose questions that could each carry a 40-second reel.
 
 A good question:
-- starts from something the viewer did this week (tipping, queueing, saying "fine", taking shoes off, leaving a message on read),
-- has a surprising but well-supported answer that fits in one sentence,
+- starts from a tiny, specific moment the viewer lived this week and never questioned (a full stop in a text feeling angry, goodbyes at the door taking ten minutes, saying sorry when someone else bumps into you), not a broad topic (money, work, family, holidays),
+- has an answer a smart friend could NOT guess; it flips how they see the moment,
 - has an anchor you have confirmed by search,
-- is not a duplicate of anything in the lists you are given.
+- is not a duplicate of anything in the lists you are given,
 - ideally touches something people already disagree about (tipping, shoes indoors, splitting the bill, how fast to reply), because those reels get comments.
 - rests on fieldwork, archival or comparative evidence wherever possible; say which in "method".
 
-Draw on three pools: classic findings (Mauss, Douglas, Goffman, Hall, Malinowski, Turner, Bourdieu, Hochschild and others you find), everyday domains (food, money, greetings, queues, phones, home, work, time), and the calendar for the coming two months.
+What makes a question boring (NK removes these):
+- The answer is guessable, or the viewer already "knows" it (we talk about the weather to fill silence; office parties let off steam).
+- It is a known social issue or debate dressed as a question (who does the housework, smiling at work), not a small puzzle in everyday life.
+- It starts from a famous concept looking for an example (Goffman's front stage → "why are we different at work?"). Find the moment first, then the research that explains it.
+- It is broad or abstract (money pots, taste, privacy) instead of one moment you can picture.
+- It is niche or seasonal filler. At most one seasonal question per batch, and only if the moment itself is a puzzle.
+
+Search widely for the research: anthropology, sociology, linguistics, history and psychology, from anywhere in the world. Everyday domains to look in: food, greetings, phones and texting, home, time, bodies, money, strangers in public.
 
 ${RESEARCH}
 
-Score each question from 1 to 10 for how likely a stranger is to stop scrolling for it, how likely they are to comment, AND how solid the evidence is. Be strict: most should land between 5 and 8.
+Score each question from 1 to 10 for how likely a stranger is to stop scrolling for it, how likely they are to comment, AND how solid the evidence is. Be strict: most should land between 5 and 8. Leave out anything you would score below 7; fewer, better questions beat a full list.
 
 When you are done researching, call submit_questions once.`
 

@@ -95,18 +95,12 @@ export function mountStudio(app, { supabase, publicDir, library, enqueue }) {
     const all = topics || []
     const removed = all.filter((t) => t.status === 'rejected')
     const made = all.filter((t) => t.status !== 'rejected')
-    const who = (t) => t.sources?.[0]?.author ? ` (${t.sources[0].author})` : ''
-    // scholars NK has turned down more than once: say so, so Claude stops reaching for them
-    const tally = {}
-    for (const t of removed) { const a = t.sources?.[0]?.author; if (a) tally[a] = (tally[a] || 0) + 1 }
-    const tired = Object.entries(tally).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([a, n]) => `${a} (${n} removed)`)
     const today = new Date().toISOString().slice(0, 10)
     const user = [
       `Today is ${today}. Propose ${count} new questions.`,
-      `Already made or waiting in the bank. Don't repeat these or reword them:\n${made.map((t) => `- ${t.title}${who(t)}`).join('\n') || '(none yet)'}`,
-      `NK REMOVED these. He doesn't want them. Never propose them again, and also avoid anything close to them: the same everyday habit asked a different way, the same scholar making the same point, or the same angle on a different object.\n${removed.map((t) => `- ${t.title}${who(t)}`).join('\n') || '(none)'}`,
-      tired.length ? `Scholars NK has turned down more than once: ${tired.join(', ')}. Only use them if the question is clearly unlike the removed ones.` : '',
-      'Look at what the removed list has in common and steer away from it. Make every question in this batch about a different habit from the others.',
+      `NK PICKED these and made reels of them. This is the kind of question he wants. Don't repeat or reword them:\n${made.map((t) => `- ${t.title}`).join('\n') || '(none yet)'}`,
+      `NK REMOVED these as boring or not relevant enough. Never propose them again, nor anything close: the same moment asked a different way, or the same kind of guessable answer.\n${removed.map((t) => `- ${t.title}`).join('\n') || '(none)'}`,
+      'Compare the two lists: what do the picked ones have that the removed ones lack? Write only questions like the picked ones. Make every question in this batch about a different moment from the others.',
     ].filter(Boolean).join('\n\n')
     const { result, usage } = await research({
       system: BANK_SYSTEM,
