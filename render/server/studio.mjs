@@ -76,20 +76,58 @@ export function mountStudio(app, { supabase, publicDir, library, enqueue }) {
   }
 
   // ---- bank ---------------------------------------------------------------
+  // How close two questions are: the share of the shorter one's content words
+  // that the other also uses ("shoes on the table, even clean ones" vs
+  // "shoes on the dinner table" → 0.5). Crude, but it catches rewordings.
+  const STOP = new Set('why do does did we you your our they people is are was were be a an the to of in on at for with and or but not so its it that this when what how feel feels feeling still always always just get make makes made have has from about into than more most some someone something'.split(' '))
+  const contentWords = (t) => new Set(String(t).toLowerCase().replace(/[’']s\b/g, '').replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/).filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/(ies)$/, 'y').replace(/(ing|ed|es|s)$/, '')))
+  const overlap = (a, b) => {
+    const A = contentWords(a), B = contentWords(b)
+    if (!A.size || !B.size) return 0
+    let n = 0
+    for (const w of A) if (B.has(w)) n++
+    return n / Math.min(A.size, B.size)
+  }
+  const closest = (q, list) => list.reduce((best, t) => { const score = overlap(q, t.title); return score > (best?.score ?? 0) ? { ...t, score } : best }, null)
+
   async function refill(count = 10) {
-    const { data: topics } = await supabase.from('topics').select('title,status').limit(500)
-    const have = (topics || []).map((t) => `- ${t.title}`).join('\n') || '(none yet)'
+    const { data: topics } = await supabase.from('topics').select('title,status,sources').order('updated_at', { ascending: false }).limit(800)
+    const all = topics || []
+    const removed = all.filter((t) => t.status === 'rejected')
+    const made = all.filter((t) => t.status !== 'rejected')
+    const who = (t) => t.sources?.[0]?.author ? ` (${t.sources[0].author})` : ''
+    // scholars NK has turned down more than once: say so, so Claude stops reaching for them
+    const tally = {}
+    for (const t of removed) { const a = t.sources?.[0]?.author; if (a) tally[a] = (tally[a] || 0) + 1 }
+    const tired = Object.entries(tally).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([a, n]) => `${a} (${n} removed)`)
     const today = new Date().toISOString().slice(0, 10)
+    const user = [
+      `Today is ${today}. Propose ${count} new questions.`,
+      `Already made or waiting in the bank. Don't repeat these or reword them:\n${made.map((t) => `- ${t.title}${who(t)}`).join('\n') || '(none yet)'}`,
+      `NK REMOVED these. He doesn't want them. Never propose them again, and also avoid anything close to them: the same everyday habit asked a different way, the same scholar making the same point, or the same angle on a different object.\n${removed.map((t) => `- ${t.title}${who(t)}`).join('\n') || '(none)'}`,
+      tired.length ? `Scholars NK has turned down more than once: ${tired.join(', ')}. Only use them if the question is clearly unlike the removed ones.` : '',
+      'Look at what the removed list has in common and steer away from it. Make every question in this batch about a different habit from the others.',
+    ].filter(Boolean).join('\n\n')
     const { result, usage } = await research({
       system: BANK_SYSTEM,
-      user: `Today is ${today}. Propose ${count} new questions.\n\nAlready in the bank or already made (do not repeat or closely paraphrase):\n${have}`,
+      user,
       tool: BANK_TOOL,
       maxSearches: 14,
-      check: (r) => ((r.questions || []).length ? [] : ['Submit at least one question.']),
+      check: (r) => {
+        const qs = r.questions || []
+        if (!qs.length) return ['Submit at least one question.']
+        return qs.flatMap((q, i) => {
+          const near = closest(q.question, all)
+          if (near && near.score >= 0.5) return [`Question ${i + 1} ("${q.question}") is too close to "${near.title}", which ${near.status === 'rejected' ? 'NK removed' : 'is already made or in the bank'}. Replace it with a question about a different habit.`]
+          const twin = qs.findIndex((o, k) => k < i && overlap(o.question, q.question) >= 0.5)
+          return twin >= 0 ? [`Questions ${twin + 1} and ${i + 1} are about the same thing. Replace one.`] : []
+        })
+      },
     })
     const taken = new Set((topics || []).map((t) => t.title.toLowerCase().trim()))
     const monday = new Date(); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
-    const rows = result.questions.filter((q) => !taken.has(q.question.toLowerCase().trim())).map((q) => ({
+    // last line of defence: whatever Claude still sent that is close to something seen before is dropped
+    const rows = result.questions.filter((q) => !taken.has(q.question.toLowerCase().trim()) && !((closest(q.question, all)?.score ?? 0) >= 0.5)).map((q) => ({
       title: q.question.slice(0, 120),
       angle: q.answer,
       everyday_hook: q.everyday_hook,
