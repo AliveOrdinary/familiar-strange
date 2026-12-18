@@ -278,12 +278,14 @@ export function mountStudio(app, { supabase, publicDir, library, enqueue }) {
 
   // Once every picture of an approved script is approved, the video renders
   // without anyone having to ask.
-  async function autoRender() {
+  // `self`: the reel whose own job is calling this (its picture job is still
+  // marked running, which must not stop its render from starting).
+  async function autoRender(self = null) {
     const { data: reels } = await supabase.from('reels').select('id,script,status,video_url').eq('status', 'script_approved').is('video_url', null)
     if (!reels?.length) return
     const { lib } = await knownAssets()
     for (const r of reels) {
-      if (jobs[`reel:${r.id}`]?.state === 'running') continue
+      if (r.id !== self && jobs[`reel:${r.id}`]?.state === 'running') continue
       const assets = assetsOf(r.script, lib)
       if (assets.length && assets.every((a) => a.status === 'approved')) {
         console.log(`studio: all pictures approved for ${r.id}; rendering`)
@@ -291,7 +293,10 @@ export function mountStudio(app, { supabase, publicDir, library, enqueue }) {
       }
     }
   }
-  library.hooks.onApproved = autoRender
+  library.hooks.onApproved = () => autoRender()
+  // Safety net: every few minutes, start any approved reel whose pictures are all ready.
+  setInterval(() => autoRender().catch((e) => console.warn('autoRender sweep:', e.message)), 3 * 60 * 1000)
+  setTimeout(() => autoRender().catch(() => {}), 20 * 1000)
 
   // ---- routes -------------------------------------------------------------
   app.get('/studio.json', async (_req, res) => {
@@ -395,7 +400,7 @@ export function mountStudio(app, { supabase, publicDir, library, enqueue }) {
       await setReel(id, { status: 'script_approved', error: null })
       run(key, async () => {
         try { await makeAssets(reel) } catch (e) { await setReel(id, { error: 'Pictures: ' + String(e.message).slice(0, 400) }); throw e }
-        await autoRender()
+        await autoRender(id)
       })
       return res.status(202).json({ ok: true })
     }
