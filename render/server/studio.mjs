@@ -12,6 +12,7 @@
 // POST /pipeline/daily              for a scheduler: draft the next question if nothing is waiting
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { findDuplicate } from './similar.mjs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { research, claudeConfigured } from './claude.mjs'
@@ -250,7 +251,40 @@ export function mountStudio(app, { supabase, publicDir, library, enqueue }) {
   }
 
   // New assets for an approved script are made one after another.
+  // A script that asks for a new picture which is just another version of one
+  // already in the library (approved) uses the existing one instead.
+  async function reuseExisting(reel) {
+    const { lib } = await knownAssets()
+    const approved = Object.values(lib).filter((r) => r.status === 'approved')
+    const swap = {}
+    for (const a of reel.script.assets || []) {
+      const key = `${a.kind}:${a.name}`
+      if (shipped(a.kind, a.name) || lib[key]) continue
+      const dup = findDuplicate(a, approved)
+      if (dup) swap[key] = dup
+    }
+    if (!Object.keys(swap).length) return reel
+    const rename = (p) => {
+      const spec = typeof p === 'string' ? { name: p } : p
+      const key = spec.clip ? `clip:${spec.clip}` : `piece:${spec.name}`
+      const d = swap[key]
+      if (!d) return p
+      return spec.clip ? { ...spec, clip: d.name } : typeof p === 'string' ? d.name : { ...spec, name: d.name }
+    }
+    const fix = (b) => ({ ...b, pieces: (b.pieces || []).map(rename) })
+    const script = {
+      ...reel.script,
+      beats: (reel.script.beats || []).map(fix),
+      hooks: reel.script.hooks ? reel.script.hooks.map(fix) : reel.script.hooks,
+      assets: (reel.script.assets || []).filter((a) => !swap[`${a.kind}:${a.name}`]),
+    }
+    await setReel(reel.id, { script })
+    console.log(`studio: reused ${Object.entries(swap).map(([k, d]) => `${k} → ${d.name}`).join(', ')}`)
+    return { ...reel, script }
+  }
+
   async function makeAssets(reel) {
+    reel = await reuseExisting(reel)
     const failures = []
     const used = new Set((reel.script.beats || []).flatMap((b) => (b.pieces || []).map((p) => (typeof p === 'string' ? `piece:${p}` : p.clip ? `clip:${p.clip}` : `piece:${p.name}`))))
     for (const a of (reel.script.assets || []).filter((x) => used.has(`${x.kind}:${x.name}`))) {

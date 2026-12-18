@@ -5,6 +5,7 @@
 // GET  /review.json            what's waiting, and what has been spent
 // POST /catalog/draft          ask Gemini for more catalog entries now
 // POST /catalog/pause|resume
+import { findDuplicate } from './similar.mjs'
 import { askGemini, probeGemini, vertexConfigured } from './vertex.mjs'
 import { THEMES } from './brief.mjs'
 import { COST, TOSS_REASONS } from './library.mjs'
@@ -56,7 +57,7 @@ export function mountCatalog(app, { supabase, library }) {
     state.drafting = true
     try {
       const [{ data: lib }, { data: topics }] = await Promise.all([
-        supabase.from('library').select('kind,name'),
+        supabase.from('library').select('kind,name,description,status'),
         supabase.from('topics').select('title').limit(200),
       ])
       const have = new Set((lib || []).map((r) => `${r.kind}:${r.name}`))
@@ -81,18 +82,23 @@ Already in the library, do not repeat or near-duplicate:
 ${[...have].join(', ') || '(empty)'}`,
       ], CATALOG_SCHEMA, { temperature: 0.9 })
       const rows = []
+      const existing = [...(lib || [])]
+      let skipped = 0
       for (const it of result.items || []) {
         const name = slug(it.name)
         const kind = it.kind === 'clip' ? 'clip' : 'piece'
         if (!name || have.has(`${kind}:${name}`) || (it.description || '').length < 10) continue
+        // another version of something we already have (or just added): skip it
+        if (findDuplicate({ kind, name, description: it.description }, existing)) { skipped++; continue }
         have.add(`${kind}:${name}`)
+        existing.push({ kind, name, description: it.description, status: 'queued' })
         rows.push({ kind, name, description: it.description.slice(0, 600), theme: THEMES[it.theme] ? it.theme : null, tags: (it.tags || []).slice(0, 6).map(slug).filter(Boolean), status: 'queued', source: 'catalog' })
       }
       if (rows.length) {
         const { error } = await supabase.from('library').insert(rows)
         if (error) throw new Error(error.message)
       }
-      console.log(`catalog: ${rows.length} entries drafted`)
+      console.log(`catalog: ${rows.length} entries drafted (${skipped} near-duplicates skipped)`)
       return rows.length
     } finally {
       state.drafting = false
